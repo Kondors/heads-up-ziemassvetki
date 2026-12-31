@@ -130,8 +130,8 @@ if (location.protocol === "file:" || location.protocol === "content:") {
   guide.textContent += " Ja pārlūks bloķē sensorus, atver spēli HTTPS lapā vai spēlē ar pieskārieniem.";
 }
 const motionStatus = $("ms");
-const tiltThreshold = .74;
-const holdMs = 120;
+const tiltThreshold = .68;
+const holdMs = 60;
 let pendingTilt = null;
 let listening = false, sensor = "", lastReading = 0, sensorTimer;
 const activeSensors = new Map();
