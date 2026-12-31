@@ -1,4 +1,4 @@
-const cacheName = "heads-up-lv-v3";
+const cacheName = "heads-up-lv-v4";
 const page = new URL("./index.html", self.location).href;
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.add(new Request(page, {cache: 'reload'})).then(() => self.skipWaiting())));

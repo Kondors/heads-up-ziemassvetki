@@ -33,6 +33,10 @@ button{font:700 1rem system-ui,sans-serif;border:2px solid var(--line);backgroun
 #ms{margin:8px 0}
 </style></head><body><main>
 <h1>Heads Up 🎄</h1>
+<div class="row" style="margin-bottom:10px">
+  <button id="select-all">Atzīmēt visas</button>
+  <button id="clear-all">Noņemt visas atzīmes</button>
+</div>
 <div class="chips" id="chips"></div>
 <div class="row"><button id="len">Laiks: 60 s</button><button class="main" id="go">Sākt</button></div>
 <p>Turi telefonu horizontāli pie pieres. <b>Uzminēts:</b> noliec ekrānu uz leju vai pieskaries labajai pusei. <b>Izlaist:</b> pacel uz augšu vai pieskaries kreisajai pusei.</p>
@@ -74,14 +78,33 @@ function save(){try{localStorage.setItem("hu-used",JSON.stringify([...used]));lo
 const $=i=>document.getElementById(i),on=new Set(Object.keys(D)),used=new Set(load("hu-used",[]).map(w=>w.toLowerCase())),extra=load("hu-extra",{});
 delete extra["Latvijas personības"];
 for(const k in extra)if(D[k]&&extra[k].length)D[k]+="|"+extra[k].join("|");
-for(const k in D){const x=document.createElement("button");x.textContent=k;x.setAttribute("aria-pressed","true");x.onclick=()=>{on.has(k)?on.delete(k):on.add(k);x.setAttribute("aria-pressed",on.has(k))};$("chips").append(x)}
+const categoryButtons = new Map();
+function selectCategory(category, selected) {
+  if (selected) on.add(category);
+  else on.delete(category);
+  categoryButtons.get(category).setAttribute("aria-pressed", selected);
+}
+for (const category of Object.keys(D)) {
+  const button = document.createElement("button");
+  button.textContent = category;
+  button.setAttribute("aria-pressed", "true");
+  button.onclick = () => selectCategory(category, !on.has(category));
+  categoryButtons.set(category, button);
+  $("chips").append(button);
+}
+$("select-all").onclick = () => {
+  for (const category of categoryButtons.keys()) selectCategory(category, true);
+};
+$("clear-all").onclick = () => {
+  for (const category of categoryButtons.keys()) selectCategory(category, false);
+};
 let len=60,cur,log=[],t,advance,run=false,lock=true,armed=true;
 function next(){let all=[...on].flatMap(k=>D[k].split("|")),f=all.filter(w=>!used.has(w.toLowerCase()));if(!f.length){end();$("gs").textContent="Izvēlētajās kategorijās vārdi beigušies. Izvēlies citas kategorijas vai nospied «Jauna kompānija».";return}cur=f[Math.random()*f.length|0];used.add(cur.toLowerCase());save();$("w").textContent=cur;$("play").className="";lock=false}
-function mark(ok){if(!run||lock)return;lock=true;log.push([cur,ok]);$("play").className=ok?"ok":"no";$("w").textContent=ok?"Pareizi!":"Izlaists";navigator.vibrate&&navigator.vibrate(ok?80:200);advance=setTimeout(()=>run&&next(),600)}
+function mark(ok){if(!run||lock)return;lock=true;pendingTilt=null;log.push([cur,ok]);$("play").className=ok?"ok":"no";$("w").textContent=ok?"Pareizi!":"Izlaists";navigator.vibrate&&navigator.vibrate(ok?80:200);advance=setTimeout(()=>run&&next(),600)}
 function end(){run=false;clearTimeout(advance);clearInterval(t);$("play").style.display="none";const h=document.createElement("h2");h.textContent="Uzminēti: "+log.filter(x=>x[1]).length;$("res").replaceChildren(h,...log.map(([w,ok])=>{const p=document.createElement("div");p.textContent=(ok?"✅ ":"❌ ")+w;return p}));scrollTo(0,document.body.scrollHeight)}
 $("rs").onclick=()=>{used.clear();save();log=[];$("res").replaceChildren();$("gs").textContent="Vārdi atjaunoti. Visus var spēlēt no jauna."};
 $("go").onclick=()=>{if(!on.size){$("res").textContent="Izvēlies vismaz vienu kategoriju.";return}
- $("gs").textContent="";log=[];run=true;lock=true;armed=false;$("play").style.display="flex";$("play").className="";$("t").textContent="";
+ $("gs").textContent="";log=[];run=true;lock=true;armed=false;pendingTilt=null;$("play").style.display="flex";$("play").className="";$("t").textContent="";
  let s=3,left=len;$("w").textContent=s;
  t=setInterval(()=>{if(s>0){if(--s)$("w").textContent=s;else{$("t").textContent=left;next()}}else{$("t").textContent=--left;if(left<=0)end()}},1000)};
 $("play").onclick=e=>mark(e.clientX>innerWidth/2);
@@ -107,6 +130,9 @@ if (location.protocol === "file:" || location.protocol === "content:") {
   guide.textContent += " Ja pārlūks bloķē sensorus, atver spēli HTTPS lapā vai spēlē ar pieskārieniem.";
 }
 const motionStatus = $("ms");
+const tiltThreshold = .74;
+const holdMs = 120;
+let pendingTilt = null;
 let listening = false, sensor = "", lastReading = 0, sensorTimer;
 const activeSensors = new Map();
 const readings = $("readings");
@@ -117,7 +143,7 @@ function showReadings(source, z, now) {
   count++;
   if (run || now - lastDisplay < 150) return;
   lastDisplay = now;
-  const direction = z < -.6 ? "uz leju" : z > .6 ? "uz augšu" : "vertikāli";
+  const direction = z < -tiltThreshold ? "uz leju" : z > tiltThreshold ? "uz augšu" : "vertikāli";
   readings.textContent = source + " · " + count + " mērījumi · " + direction + " (" + z.toFixed(2) + ")";
 }
 
@@ -125,6 +151,7 @@ function tilt(source, z) {
   if (!listening || !Number.isFinite(z)) return;
   const now = performance.now();
   if (sensor && sensor !== source && now - lastReading < 500) return;
+  if (sensor !== source || now - lastReading > 250) pendingTilt = null;
   lastReading = now;
   showReadings(source, z, now);
   if (sensor !== source) {
@@ -134,10 +161,19 @@ function tilt(source, z) {
     $("mo").disabled = true;
   }
   if (!run) return;
-  if (Math.abs(z) < .45) armed = true;
-  else if (armed && !lock && Math.abs(z) > .6) {
+  if (Math.abs(z) < .4) armed = true;
+  if (!armed || lock || Math.abs(z) < tiltThreshold) {
+    pendingTilt = null;
+    return;
+  }
+  const down = z < 0;
+  if (!pendingTilt || pendingTilt.down !== down) {
+    pendingTilt = {down, since: now};
+    return;
+  }
+  if (now - pendingTilt.since >= holdMs) {
     armed = false;
-    mark(z < 0);
+    mark(down);
   }
 }
 
